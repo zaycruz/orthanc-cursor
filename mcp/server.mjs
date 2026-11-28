@@ -9,7 +9,7 @@ import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { createInterface } from 'node:readline'
 
-const SERVER_INFO = { name: 'orthanc', version: '0.1.0' }
+const SERVER_INFO = { name: 'orthanc', version: '0.1.1' }
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_CHARS = intEnv('ORTHANC_MCP_MAX_CHARS', 20_000)
 const DEFAULT_TIMEOUT_S = 300
@@ -340,6 +340,25 @@ async function orthancCli({ command, args = [], timeout_seconds, operator_approv
   return textResult(text, res.code !== 0)
 }
 
+
+/** Pull Foundry errorName / sourceIp out of a nested API error, never a token. */
+function blockedDetails(err) {
+  const out = {}
+  const walk = v => {
+    if (!v || typeof v !== 'object') return
+    if (typeof v.errorName === 'string') out.foundry_error = v.errorName
+    if (typeof v.errorCode === 'string' && !out.foundry_error) out.foundry_error = v.errorCode
+    const p = v.parameters
+    if (p && typeof p === 'object') {
+      if (typeof p.sourceIp === 'string') out.source_ip = p.sourceIp
+      if (typeof p.targetDomain === 'string') out.target_domain = p.targetDomain
+    }
+    for (const x of Object.values(v)) if (x && typeof x === 'object') walk(x)
+  }
+  walk(err)
+  return out
+}
+
 async function orthancStatus() {
   const bin = resolveBin()
   const status = { binary: bin, installed: false }
@@ -356,6 +375,7 @@ async function orthancStatus() {
   const configured = setting('FOUNDRY_PROFILE')
   status.active_profile = configured ?? status.default_profile
   status.active_profile_source = configured ? 'FOUNDRY_PROFILE' : status.default_profile ? 'orthanc default' : 'none (environment FOUNDRY_HOST/FOUNDRY_TOKEN if set)'
+  status.credentials_stored = profiles.length > 0 || Boolean(process.env.FOUNDRY_TOKEN)
   status.env = { FOUNDRY_HOST_set: Boolean(process.env.FOUNDRY_HOST), FOUNDRY_TOKEN_set: Boolean(process.env.FOUNDRY_TOKEN) }
   const verify = await run(['--agent', '--non-interactive', ...(configured ? ['--profile', configured] : []), 'verify'], 45_000)
   const env = parseEnvelope(verify.stdout ?? '')
@@ -367,8 +387,19 @@ async function orthancStatus() {
     status.verify = JSON.parse(redact(JSON.stringify(env.data)))
   } else {
     status.authenticated = false
-    status.auth_error = env?.errors?.[0] ? { type: env.errors[0].type, message: redact(env.errors[0].message) } : { type: 'unknown', message: redact((verify.stderr || verify.stdout || '').slice(0, 500)) }
-    status.fix = 'The operator stores a token in their own terminal: orthanc onboarding   (or: orthanc auth store --profile NAME --host HOST, token on stdin). Never paste a token into chat.'
+    const err = env?.errors?.[0]
+    const authError = err
+      ? { type: err.type, message: redact(err.message ?? ''), ...blockedDetails(err) }
+      : { type: 'unknown', message: redact((verify.stderr || verify.stdout || '').slice(0, 500)) }
+    status.auth_error = authError
+    const missing = !status.credentials_stored || authError.type === 'configuration-error' || authError.type === 'authentication-error' || authError.type === 'profile-error'
+    const blocked = authError.foundry_error === 'Filter:RequestBlocked' || (authError.type === 'authorization-error' && status.credentials_stored)
+    if (blocked) {
+      const ip = authError.source_ip ? ` This machine reached Foundry as ${authError.source_ip}.` : ''
+      status.fix = `Foundry blocked the request (${authError.foundry_error || authError.type}). The profile is stored; this is usually an IP allowlist, enrollment, or VPN requirement, not a missing token.${ip} Allow this egress IP on the stack, or run Orthanc from an enrolled network. Re-running onboarding will not fix a RequestBlocked error.`
+    } else if (missing) {
+      status.fix = 'The operator stores a token in their own terminal: orthanc onboarding   (or: orthanc auth store --profile NAME --host HOST, token on stdin). Never paste a token into chat.'
+    }
   }
   return textResult(status)
 }

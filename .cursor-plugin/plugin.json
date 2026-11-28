@@ -1,7 +1,7 @@
 {
   "name": "orthanc",
   "displayName": "Orthanc",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minClientVersions": {
     "cursor": "3.19.0",
     "grokbot": "0.49.0",
