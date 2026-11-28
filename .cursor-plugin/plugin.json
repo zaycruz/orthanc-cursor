@@ -13,7 +13,7 @@
     "url": "https://github.com/zaycruz"
   },
   "homepage": "https://orthanc.sh",
-  "repository": "https://github.com/zaycruz/orthanc",
+  "repository": "https://github.com/zaycruz/orthanc-cursor",
   "license": "MIT",
   "logo": "assets/logo.svg",
   "keywords": ["orthanc", "palantir", "foundry", "ontology", "cli", "mcp", "data-engineering"],

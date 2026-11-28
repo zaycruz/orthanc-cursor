@@ -4,6 +4,8 @@ Official plugin that lets Grok Bots and Cursor agents work in **Palantir Foundry
 
 The plugin wraps the official `orthanc` binary. It does not include it, and Foundry tokens never pass through the agent.
 
+Source: [github.com/zaycruz/orthanc-cursor](https://github.com/zaycruz/orthanc-cursor). The Orthanc CLI itself lives at [orthanc.sh](https://orthanc.sh).
+
 ## What's inside
 
 | Component | Path | Does |
@@ -45,7 +47,7 @@ Orthanc stores the token in the macOS Keychain, the Linux Secret Service, or a 0
 ### 3. The plugin
 
 - **Cursor Marketplace / Grok Bot:** install **Orthanc** from Plugins, or run `/add-plugin orthanc`.
-- **Local:** copy this folder to `~/.cursor/plugins/local/orthanc/`.
+- **Local:** clone [zaycruz/orthanc-cursor](https://github.com/zaycruz/orthanc-cursor) to `~/.cursor/plugins/local/orthanc/`.
 
 Optional settings (Plugins → Configure):
 
