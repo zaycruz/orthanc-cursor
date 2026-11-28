@@ -1,0 +1,42 @@
+{
+  "name": "orthanc",
+  "displayName": "Orthanc",
+  "version": "0.1.0",
+  "minClientVersions": {
+    "cursor": "3.19.0",
+    "grokbot": "0.49.0",
+    "sand": "0.49.0"
+  },
+  "description": "Work in Palantir Foundry through the Orthanc CLI: discover 500+ commands, run reads, and make plan-first writes with structured foundry-agent-v1 JSON. Requires the official orthanc binary and a profile the operator sets up; tokens never pass through the agent.",
+  "author": {
+    "name": "Zay Cruz (zaycruz)",
+    "url": "https://github.com/zaycruz"
+  },
+  "homepage": "https://orthanc.sh",
+  "repository": "https://github.com/zaycruz/orthanc",
+  "license": "MIT",
+  "logo": "assets/logo.svg",
+  "keywords": ["orthanc", "palantir", "foundry", "ontology", "cli", "mcp", "data-engineering"],
+  "category": "integrations",
+  "tags": ["palantir", "foundry", "orthanc", "mcp"],
+  "skills": "./skills/",
+  "rules": "./rules/",
+  "commands": "./commands/",
+  "mcpServers": "./mcp.json",
+  "variables": {
+    "type": "object",
+    "properties": {
+      "ORTHANC_BIN": {
+        "type": "string",
+        "title": "Orthanc binary path",
+        "description": "Optional. Full path to the orthanc binary. Default: orthanc on PATH, then ~/.local/bin/orthanc."
+      },
+      "FOUNDRY_PROFILE": {
+        "type": "string",
+        "title": "Orthanc profile",
+        "description": "Optional. The Orthanc profile (Foundry stack) to use. Default: the profile set with orthanc configure set-default. No token goes here; the operator stores it with orthanc onboarding."
+      }
+    },
+    "required": []
+  }
+}

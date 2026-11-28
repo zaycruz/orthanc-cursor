@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "orthanc": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${CURSOR_PLUGIN_ROOT}/mcp/server.mjs"],
+      "env": {
+        "ORTHANC_BIN": "${ORTHANC_BIN}",
+        "FOUNDRY_PROFILE": "${FOUNDRY_PROFILE}"
+      }
+    }
+  }
+}

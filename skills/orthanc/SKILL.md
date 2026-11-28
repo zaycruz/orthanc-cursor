@@ -1,0 +1,34 @@
+---
+name: orthanc
+description: Use for any Palantir Foundry task (ontology, datasets, repositories, builds, pipelines, functions, automations, Marketplace, SQL) through the Orthanc MCP tools orthanc_help, orthanc_cli and orthanc_status. Read before the first Foundry read or write.
+---
+
+# Palantir Foundry through Orthanc
+
+Orthanc is the path into Foundry. Three tools:
+
+- `orthanc_status`: is orthanc installed, which profile is active, do its credentials work. Run it first in a session, and whenever a call fails with `authentication-error`, `configuration-error` or `profile-error`.
+- `orthanc_help`: the command surface from `orthanc agent-manifest`. No args lists groups; `group` lists a group and how it works; `command` gives one command's exact args and flags; `query` searches.
+- `orthanc_cli`: runs one command path with args and returns the `foundry-agent-v1` envelope (`data`, `errors`, `warnings`, `pagination`, `meta`). The tool adds `--agent`, `--non-interactive` and the profile.
+
+## How to work
+
+1. **Discover before running.** Find the command with `orthanc_help` (`query`, then `command`). Use only flags the schema lists. Do not guess paths.
+2. **Find before you create.** Search for an existing resource (`search`, `resource search`, `ontology object-search`) and read it and its dependencies before changing it.
+3. **Plan first.** Run a mutation without `--apply`. Orthanc prints the exact request (`"mode": "plan"` or `"dry-run"`) and changes nothing. Show the user the plan in plain words.
+4. **Apply only with consent.** Add `--apply` only when the user asked for that change and the plan matches. Some commands also need `--yes`, `--expect`, `--expect-head`; take those values from the plan. When the manifest marks the call for operator approval, the tool refuses until you pass `operator_approved: true`, which you set only after the user said yes to this exact change.
+5. **Prefer branches.** Do ontology, dataset and code work on a work branch or global branch, not on `main`/`master`, unless the user says otherwise.
+6. **Read back.** After an apply, read the resource again and confirm the result. A timed-out `--apply` has an unknown outcome: read back before retrying.
+
+## Envelopes and errors
+
+- Exit 0 and empty `errors` is success. Each error has a `type` (`usage-error`, `authentication-error`, `not-found`, `api-error`, ...) and API errors say whether a retry can help.
+- `pagination` carries the next page token; pass it with the flag the command's schema names.
+- An output over the size limit comes back as `truncated: true` with `full_output_file`; read that file for the rest.
+- Waiting commands (`repository checks wait`, `sql wait`, `orchestration builds` polling) take their own `--timeout`; set `timeout_seconds` above it.
+
+## Never
+
+- Never call Foundry REST APIs directly, and never fall back to another CLI or `curl` when Orthanc lacks a command. Say it is an Orthanc gap, name the command you needed, and stop that step.
+- Never ask for, accept, or handle a Foundry token. Credential setup is the operator's job in their own terminal: `orthanc onboarding`, or `orthanc auth store --profile NAME --host HOST` with the token on stdin. The tool refuses `auth *`, `onboarding`, `configure *` (except `configure list`), `repository git-credential`, `compute env get`, `update` and interactive shells.
+- Never run raw `orthanc` in a shell to get around a refusal.
