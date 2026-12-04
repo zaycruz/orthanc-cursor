@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 (2026-12-04)
+
+- Checked against Orthanc 0.7.19 (570 visible commands, 65 groups). 0.7.14 had 545 visible commands.
+- New Orthanc surfaces are available through `orthanc_help` / `orthanc_cli` with no blocklist changes: AIP Agent discovery and plan-first session writes (`aip-agents list`, versions, sessions list/content/trace/rag-context, and `sessions create|continue|update-title|cancel|delete`); Developer Console Ontology MCP (`dev-console mcp get|enable|disable`), API operations, and project Resource Access Scope; compute module execution auth (`compute auth get|set`, no secrets in `get`) and Function Registry import (`compute functions list|import`); `language-models config` plus `--kind` / `--all` on `language-models list`.
+- No new `credential_store`, `input`, or `operator_approval` markers in the 0.7.19 manifest. Existing refusal and approval logic still applies. `compute env get` remains blocked; `compute auth get` is allowed (Orthanc does not expose secrets).
+- `orthanc_cli` raises its process timer to cover a command's own `--timeout` or `--timeout-seconds` plus 30 s (e.g. `aip-agents sessions continue`, up to 600 s).
+- Flag additions on existing commands (`dev-console scope add|remove --ontology`, `global-branch deploy --type-group`, `proposal merge` entity flags, `language-models list`) are passed through as usual.
+
 ## 0.1.1 (2026-11-28)
 
 - `orthanc_status` no longer tells the operator to re-run onboarding when a profile is stored and Foundry returns `Filter:RequestBlocked` (IP allowlist / enrollment). It reports `credentials_stored`, the Foundry error name, and the egress IP.

@@ -1,6 +1,6 @@
 # Orthanc for Grok Bots and Cursor
 
-Official plugin that lets Grok Bots and Cursor agents work in **Palantir Foundry** through [Orthanc](https://orthanc.sh), the agent-native Foundry CLI. Agents discover Orthanc's 500+ commands, run reads, and make plan-first writes, all returning the `foundry-agent-v1` JSON envelope.
+Official plugin that lets Grok Bots and Cursor agents work in **Palantir Foundry** through [Orthanc](https://orthanc.sh), the agent-native Foundry CLI. Agents discover Orthanc's 570 commands across 65 groups, run reads, and make plan-first writes, all returning the `foundry-agent-v1` JSON envelope.
 
 The plugin wraps the official `orthanc` binary. It does not include it, and Foundry tokens never pass through the agent.
 
@@ -18,7 +18,7 @@ Source: [github.com/zaycruz/orthanc-cursor](https://github.com/zaycruz/orthanc-c
 ### Tools
 
 - `orthanc_help`: the command surface from `orthanc agent-manifest`. Lists groups, lists a group, shows one command's schema, or searches by keyword.
-- `orthanc_cli`: runs one command path with args. It always adds `--agent --non-interactive` and `--profile` when set, and it never adds `--apply`. It refuses `auth *`, `onboarding`, `configure *` (except `configure list`), `repository git-credential`, `compute env get`, `update` and interactive shells. Where the manifest marks a call for operator approval, it requires `operator_approved: true`. Calls time out (300 s by default, 1800 s max), and output over 20,000 chars is saved to `~/.local/state/orthanc-mcp/outputs/` with a summary returned.
+- `orthanc_cli`: runs one command path with args. It always adds `--agent --non-interactive` and `--profile` when set, and it never adds `--apply`. It refuses `auth *`, `onboarding`, `configure *` (except `configure list`), `repository git-credential`, `compute env get`, `update` and interactive shells. Where the manifest marks a call for operator approval, it requires `operator_approved: true`. Calls time out (300 s by default, 1800 s max; raised automatically to a command's `--timeout` or `--timeout-seconds` plus 30 s), and output over 20,000 chars is saved to `~/.local/state/orthanc-mcp/outputs/` with a summary returned.
 - `orthanc_status`: binary path and version, profiles, the active profile, and whether its credentials work (`orthanc verify`). It never returns a token.
 
 ## Install
@@ -31,7 +31,7 @@ export PATH="$HOME/.local/bin:$PATH"
 orthanc --version
 ```
 
-Supported: macOS (Apple Silicon, Intel) and Linux x86_64 with glibc 2.35 or later.
+Supported: macOS (Apple Silicon, Intel) and Linux x86_64 with glibc 2.35 or later. This plugin release was checked against Orthanc 0.7.19.
 
 ### 2. Credentials (operator only, in your own terminal)
 

@@ -9,7 +9,7 @@ import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { createInterface } from 'node:readline'
 
-const SERVER_INFO = { name: 'orthanc', version: '0.1.1' }
+const SERVER_INFO = { name: 'orthanc', version: '0.1.2' }
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_CHARS = intEnv('ORTHANC_MCP_MAX_CHARS', 20_000)
 const DEFAULT_TIMEOUT_S = 300
@@ -242,7 +242,7 @@ const TOOLS = [
       properties: {
         command: { type: 'string', description: "Full command path from orthanc_help, e.g. 'folder get'." },
         args: { type: 'array', items: { type: 'string' }, description: 'Positionals first, then exact flags from the command schema. Do not add --agent or --non-interactive.' },
-        timeout_seconds: { type: 'integer', minimum: 1, maximum: MAX_TIMEOUT_S, description: `Process timeout (default ${DEFAULT_TIMEOUT_S}, max ${MAX_TIMEOUT_S}). For waiting commands set it above the command's own --timeout.` },
+        timeout_seconds: { type: 'integer', minimum: 1, maximum: MAX_TIMEOUT_S, description: `Process timeout (default ${DEFAULT_TIMEOUT_S}, max ${MAX_TIMEOUT_S}). If args include --timeout or --timeout-seconds, the server raises this to that value plus 30 s, for example aip-agents sessions continue.` },
         operator_approved: { type: 'boolean', description: 'Set true only after the user explicitly approved this exact change. Required when the manifest marks the call for operator approval (e.g. destructive --apply --yes).' },
       },
       required: ['command'],
@@ -306,6 +306,26 @@ async function orthancHelp({ group, command, query } = {}) {
   })
 }
 
+
+/** Raise the process timer to cover a command's own --timeout / --timeout-seconds, plus a short margin. */
+function processTimeoutSeconds(args, explicit) {
+  const names = new Set(['--timeout', '--timeout-seconds'])
+  const fromArgs = []
+  for (let i = 0; i < (args ?? []).length; i++) {
+    const a = args[i]
+    const eq = a.indexOf('=')
+    const flag = eq === -1 ? a : a.slice(0, eq)
+    if (!names.has(flag)) continue
+    const raw = eq === -1 ? args[i + 1] : a.slice(eq + 1)
+    if (eq === -1) i++
+    const n = Number.parseInt(raw ?? '', 10)
+    if (Number.isFinite(n) && n > 0) fromArgs.push(n)
+  }
+  const needed = fromArgs.length ? Math.max(...fromArgs) + 30 : 0
+  const asked = Number.isInteger(explicit) ? explicit : DEFAULT_TIMEOUT_S
+  return Math.min(MAX_TIMEOUT_S, Math.max(1, asked, needed))
+}
+
 async function orthancCli({ command, args = [], timeout_seconds, operator_approved } = {}) {
   if (typeof command !== 'string' || !command.trim()) return textResult(errorEnvelope('usage-error', 'command is required'), true)
   if (!Array.isArray(args) || args.some(a => typeof a !== 'string')) return textResult(errorEnvelope('usage-error', 'args must be an array of strings'), true)
@@ -328,7 +348,7 @@ async function orthancCli({ command, args = [], timeout_seconds, operator_approv
   const profile = setting('FOUNDRY_PROFILE')
   const hasProfile = flags.has('--profile')
   const argv = ['--agent', '--non-interactive', ...(profile && !hasProfile ? ['--profile', profile] : []), ...cmd.path.split(' '), ...cleaned]
-  const timeoutS = Math.min(MAX_TIMEOUT_S, Math.max(1, Number.isInteger(timeout_seconds) ? timeout_seconds : DEFAULT_TIMEOUT_S))
+  const timeoutS = processTimeoutSeconds(cleaned, Number.isInteger(timeout_seconds) ? timeout_seconds : undefined)
   const res = await run(argv, timeoutS * 1000)
   if (res.spawnError) return textResult(errorEnvelope('orthanc-unavailable', res.spawnError), true)
   const applying = flags.has('--apply')

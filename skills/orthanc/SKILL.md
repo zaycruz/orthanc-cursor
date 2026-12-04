@@ -1,6 +1,6 @@
 ---
 name: orthanc
-description: Use for any Palantir Foundry task (ontology, datasets, repositories, builds, pipelines, functions, automations, Marketplace, SQL) through the Orthanc MCP tools orthanc_help, orthanc_cli and orthanc_status. Read before the first Foundry read or write.
+description: Use for any Palantir Foundry task (ontology, datasets, repositories, builds, pipelines, functions, automations, Marketplace, SQL, AIP Agents, Developer Console, compute modules, language models) through the Orthanc MCP tools orthanc_help, orthanc_cli and orthanc_status. Read before the first Foundry read or write.
 ---
 
 # Palantir Foundry through Orthanc
@@ -10,6 +10,8 @@ Orthanc is the path into Foundry. Three tools:
 - `orthanc_status`: is orthanc installed, which profile is active, do its credentials work. Run it first in a session, and whenever a call fails with `authentication-error`, `configuration-error` or `profile-error`.
 - `orthanc_help`: the command surface from `orthanc agent-manifest`. No args lists groups; `group` lists a group and how it works; `command` gives one command's exact args and flags; `query` searches.
 - `orthanc_cli`: runs one command path with args and returns the `foundry-agent-v1` envelope (`data`, `errors`, `warnings`, `pagination`, `meta`). The tool adds `--agent`, `--non-interactive` and the profile.
+
+Orthanc 0.7.19 also covers AIP Agent discovery and sessions (`aip-agents list`, `sessions content|trace|rag-context`, plan-first `sessions create|continue|update-title|cancel|delete`), Developer Console Ontology MCP (`dev-console mcp get|enable|disable`), application operations and project scope, compute module execution auth and function import (`compute auth get|set`, `compute functions list|import`; `compute auth get` does not expose secrets, unlike the blocked `compute env get`), and `language-models config`. Discover the exact flags with `orthanc_help` before running them.
 
 ## How to work
 
@@ -25,7 +27,7 @@ Orthanc is the path into Foundry. Three tools:
 - Exit 0 and empty `errors` is success. Each error has a `type` (`usage-error`, `authentication-error`, `not-found`, `api-error`, ...) and API errors say whether a retry can help.
 - `pagination` carries the next page token; pass it with the flag the command's schema names.
 - An output over the size limit comes back as `truncated: true` with `full_output_file`; read that file for the rest.
-- Waiting commands (`repository checks wait`, `sql wait`, `orchestration builds` polling) take their own `--timeout`; set `timeout_seconds` above it.
+- Waiting commands (`repository checks wait`, `sql wait`, `orchestration builds` polling, `aip-agents sessions continue`) take their own `--timeout` (sessions continue allows 1–600 s). `orthanc_cli` raises its process timer to that value plus 30 s; you can still set `timeout_seconds` yourself.
 
 ## Never
 
