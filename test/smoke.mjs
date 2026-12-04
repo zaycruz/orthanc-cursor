@@ -1,4 +1,5 @@
 // Starts the MCP server over stdio and exercises each tool. No credentials needed.
+import { readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -27,6 +28,10 @@ const j = s => { try { return JSON.parse(s) } catch { return null } }
 
 const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '0' } })
 check('initialize', init.result?.serverInfo?.name === 'orthanc', `protocol ${init.result?.protocolVersion}, server ${JSON.stringify(init.result?.serverInfo)}`)
+{
+  const manifestVersion = JSON.parse(readFileSync(join(root, '.cursor-plugin/plugin.json'), 'utf8')).version
+  check('server version matches plugin.json', init.result?.serverInfo?.version === manifestVersion, `${init.result?.serverInfo?.version} vs ${manifestVersion}`)
+}
 srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
 
 const list = await rpc('tools/list', {})

@@ -1,29 +1,31 @@
 # Orthanc for Grok Bots and Cursor
 
-Official plugin that lets Grok Bots and Cursor agents work in **Palantir Foundry** through [Orthanc](https://orthanc.sh), the agent-native Foundry CLI. Agents discover Orthanc's 570 commands across 65 groups, run reads, and make plan-first writes, all returning the `foundry-agent-v1` JSON envelope.
+Official plugin that lets Grok Bots and Cursor agents work in **Palantir Foundry** through [Orthanc](https://orthanc.sh), the agent-native Foundry CLI. Agents discover Orthanc's 570 commands across 65 groups, run reads, and make plan-first writes. Every call returns Orthanc's `foundry-agent-v1` JSON envelope.
 
-The plugin wraps the official `orthanc` binary. It does not include it, and Foundry tokens never pass through the agent.
+> **This plugin does not include Orthanc.** It is a thin, local wrapper around the official `orthanc` binary, which you install yourself (proprietary, separate license, see [License](#license)). Without that binary the tools report `installed: false` and do nothing else. You also need a Foundry stack and a token for it.
 
-Source: [github.com/zaycruz/orthanc-cursor](https://github.com/zaycruz/orthanc-cursor). The Orthanc CLI itself lives at [orthanc.sh](https://orthanc.sh).
+Source: [github.com/zaycruz/orthanc-cursor](https://github.com/zaycruz/orthanc-cursor). The CLI lives at [orthanc.sh](https://orthanc.sh).
 
 ## What's inside
 
 | Component | Path | Does |
 | --- | --- | --- |
-| MCP server | `mcp/server.mjs` | Stdio server, Node 18+, no dependencies, no build step |
+| MCP server | `mcp/server.mjs` | Local stdio server. Node 18+, no dependencies, no build step |
 | Skill | `skills/orthanc/SKILL.md` | When and how to use the tools: discover, plan, apply, read back |
 | Rule | `rules/orthanc.mdc` | Short reminder: Foundry work goes through Orthanc, plan first |
 | Command | `commands/orthanc-onboard.md` | `/orthanc-onboard`: checks the setup and says what to fix |
 
+No hooks and no agents. One MCP server, `orthanc` (shown as `plugin-orthanc-orthanc` in approval prompts).
+
 ### Tools
 
 - `orthanc_help`: the command surface from `orthanc agent-manifest`. Lists groups, lists a group, shows one command's schema, or searches by keyword.
-- `orthanc_cli`: runs one command path with args. It always adds `--agent --non-interactive` and `--profile` when set, and it never adds `--apply`. It refuses `auth *`, `onboarding`, `configure *` (except `configure list`), `repository git-credential`, `compute env get`, `update` and interactive shells. Where the manifest marks a call for operator approval, it requires `operator_approved: true`. Calls time out (300 s by default, 1800 s max; raised automatically to a command's `--timeout` or `--timeout-seconds` plus 30 s), and output over 20,000 chars is saved to `~/.local/state/orthanc-mcp/outputs/` with a summary returned.
-- `orthanc_status`: binary path and version, profiles, the active profile, and whether its credentials work (`orthanc verify`). It never returns a token.
+- `orthanc_cli`: runs one command path with args. It always adds `--agent --non-interactive` and `--profile` when set, and it never adds `--apply`. See [Security model](#security-model) for what it refuses.
+- `orthanc_status`: binary path and version, stored profiles, the active profile, and whether its credentials work (`orthanc verify`). It never returns a token.
 
 ## Install
 
-### 1. Orthanc (on the machine the agent runs on)
+### 1. Orthanc, on the machine the plugin runs on
 
 ```sh
 curl -fsSL https://github.com/zaycruz/orthanc/releases/latest/download/install.sh | sh
@@ -31,9 +33,9 @@ export PATH="$HOME/.local/bin:$PATH"
 orthanc --version
 ```
 
-Supported: macOS (Apple Silicon, Intel) and Linux x86_64 with glibc 2.35 or later. This plugin release was checked against Orthanc 0.7.19.
+Orthanc supports macOS (Apple Silicon, Intel) and Linux x86_64 with glibc 2.35 or later. The plugin also needs **Node 18 or later** on PATH to run its server.
 
-### 2. Credentials (operator only, in your own terminal)
+### 2. Credentials: you, in a terminal on that same machine
 
 ```sh
 orthanc onboarding
@@ -42,14 +44,14 @@ orthanc auth store --profile NAME --host your-stack.palantirfoundry.com   # past
 orthanc configure set-default NAME
 ```
 
-Orthanc stores the token in the macOS Keychain, the Linux Secret Service, or a 0600 file on a headless host. Never paste a token into an agent chat.
+Orthanc keeps the token in the macOS Keychain, the Linux Secret Service, or a 0600 file (`~/.config/foundry/orthanc-credentials.json`) on a headless host. Never paste a token into an agent chat. The plugin refuses these commands on purpose.
 
 ### 3. The plugin
 
-- **Cursor Marketplace / Grok Bot:** install **Orthanc** from Plugins, or run `/add-plugin orthanc`.
-- **Local:** clone [zaycruz/orthanc-cursor](https://github.com/zaycruz/orthanc-cursor) to `~/.cursor/plugins/local/orthanc/`.
+- **Marketplace:** install **Orthanc** from the Cursor Marketplace once it is listed. It is not listed yet.
+- **From source (works today):** clone this repository to `~/.cursor/plugins/local/orthanc/`.
 
-Optional settings (Plugins → Configure):
+Optional settings (Plugins → Configure). Neither is a secret:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -58,14 +60,78 @@ Optional settings (Plugins → Configure):
 
 Then run `/orthanc-onboard`.
 
-Advanced environment for the server: `ORTHANC_MCP_MAX_CHARS` (default 20000), `ORTHANC_MCP_MAX_TIMEOUT_S` (default 1800), `ORTHANC_MCP_OUTPUT_DIR`.
+### On a Grok Bot
+
+A stdio plugin server runs on the Bot's cloud computer, not on your laptop, so steps 1 and 2 happen on that computer: the Bot (or you, through the computer's terminal) installs Orthanc there, and you enter the token there yourself. See [Security model](#security-model) for what "shared computer" means for that token.
+
+## Security model
+
+**Local only.** The MCP server is a stdio process on the same computer as the plugin. There is no hosted component, no account, and no telemetry. The server makes no network calls of its own: it starts `orthanc` and returns what Orthanc prints. We do not run, and will not add, a remote server that holds Foundry tokens. A remote mode, if one ever exists, would be bring-your-own-token per user.
+
+**Tokens stay in Orthanc's store.** The plugin's two variables are a binary path and a profile name; there is no token variable. The server never reads Orthanc's credential files and never returns a token. `orthanc_status` reports only whether credentials work. As a backstop, bearer tokens, JWTs, and `password=` values are redacted from anything the tools return. Orthanc reads tokens from stdin, not from command-line arguments.
+
+**Commands `orthanc_cli` refuses** (the tool says why, and what the operator can run in a terminal):
+
+- credential input: every command the manifest marks with `credential_store` or `input` (`auth store|delete|mint`, `onboarding`, `configure configure`, `configure profile create`, `configure delete`)
+- token-revealing: `repository git-credential`, `compute env get`
+- profile changes: `configure *` other than `configure list`
+- self-update: `update`
+- interactive: `shell`, and hidden commands
+- any path not in the live manifest
+
+**Plan-first.** `orthanc_cli` never adds `--apply`. A mutation without `--apply` prints the exact request and changes nothing. The agent must read the plan, and add `--apply` only when you asked for that change.
+
+**Operator approval.** 61 commands in Orthanc 0.7.19 are marked for operator approval when called with `--apply` (some also `--yes`), for example `solution-design delete`, `global-branch deploy`, `proposal merge`. For those, `orthanc_cli` refuses until the call carries `operator_approved: true`. That flag is the agent attesting that you said yes to this exact change; it is a guard rail, not a login. The real human gate is your client's own tool approval, so add an "ask first" rule for this plugin's tools if you want every write to stop for you (for example Grok Bot's Auto Review rules).
+
+**Use a read-only profile to explore.** Orthanc can mark a profile read-only so it refuses every write (`orthanc configure profile set`, run by you). Prefer a least-privilege token.
+
+**Output files.** Results over 20,000 characters are saved to `~/.local/state/orthanc-mcp/outputs/` with mode 0600 and a summary is returned. They can hold Foundry data. Delete them when you are done.
+
+**What this does not protect.** The refusals above bind the MCP tools only. An agent that also has a shell can run `orthanc` directly or read Orthanc's credential store, and the plugin cannot stop that. On a Grok Bot, the computer, its files, and its command-line credentials are shared by all of your Bots, so treat a token stored there as usable by all of them, and sign out or delete it when a Bot no longer needs it.
+
+## Network
+
+Many Foundry stacks restrict who can call them with an IP allowlist or an enrollment egress filter, so a stack that works from your laptop can refuse a Bot's cloud computer. A blocked call returns HTTP 403 `Filter:RequestBlocked; PERMISSION_DENIED` even with a valid token. `orthanc_status` recognizes this, reports `credentials_stored: true`, and shows the egress IP Foundry saw.
+
+Your options, all on your side and none done by the plugin:
+
+- Allow the source IP on your stack. Grok Bot computers share static egress ranges (no dedicated IPs); Grok Bot's docs say to get the current ranges from your account team.
+- Route the computer's traffic through a network you control: a member's desktop, or a VPN or exit node you operate (see Grok Bot's "Connect to private networks" docs). That is a pattern you run, not something this plugin configures.
+- Run Orthanc from a machine already allowed, such as a self-hosted Cursor worker or your own laptop.
+
+## Troubleshooting
+
+Start with `orthanc_status` (or `/orthanc-onboard`).
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| `installed: false`, or `orthanc-unavailable` | Orthanc is not installed on this computer, or not on PATH | Run the installer from step 1, or set `ORTHANC_BIN` |
+| Tools missing, or the server does not start | Plugin not loaded, or Node is not on PATH | Start a new session; check `node --version` is 18+; see [Compatibility](#compatibility) |
+| `configuration-error: FOUNDRY_HOST is not set` | No profile stored, or no default | You run `orthanc onboarding`, then `orthanc configure set-default NAME` |
+| Wrong stack | `FOUNDRY_PROFILE` points elsewhere | Fix or clear the plugin variable |
+| `authentication-error` | Token expired or revoked | You re-run `orthanc auth store` in a terminal |
+| `authorization-error` with `Filter:RequestBlocked` | Source IP or enrollment filter on the stack | See [Network](#network); re-onboarding will not help |
+| other `authorization-error` | The token's user lacks permission | Fix the grant in Foundry |
+| `read-only-profile` | The profile is marked read-only | Intended; use another profile to write |
+| `operator-approval-required` | Manifest marks this write for approval | Show the plan, get your yes, retry with `operator_approved: true` |
+| `*-denied` | A blocked command (see Security model) | Run it yourself in a terminal |
+| `unknown-command` | Typo, or a command from a newer Orthanc | Use `orthanc_help`; update Orthanc in a terminal (`orthanc update --apply`) |
+| `truncated: true` | Output over the limit | Read `full_output_file` |
+| `timeout` on an `--apply` | The write's outcome is unknown | Read the resource back before retrying |
+
+## Compatibility
+
+Tested: the server over stdio against Orthanc 0.7.14 and 0.7.19 on Linux x86_64, including live read-only calls against a Foundry stack. Grok Bot's MCP reference lists stdio as supported, running on the Bot's cloud computer. Not yet confirmed end to end: a Marketplace install of this plugin launching its bundled stdio server inside a Grok Bot. If the tools do not appear after install, open an issue.
+
+Advanced environment for the server: `ORTHANC_MCP_MAX_CHARS` (default 20000), `ORTHANC_MCP_MAX_TIMEOUT_S` (default 1800; the timer also rises to a command's own `--timeout` or `--timeout-seconds` plus 30 s), `ORTHANC_MCP_OUTPUT_DIR`.
 
 ## Develop
 
 ```sh
-node test/smoke.mjs       # starts the server over stdio and exercises every tool
+node test/smoke.mjs        # starts the server over stdio and exercises every tool
+python3 test/validate.py   # marketplace-readiness checks, pass/fail by section
 ```
 
 ## License
 
-The plugin is MIT (see `LICENSE`). The Orthanc binary is proprietary software under its own license, installed separately.
+The plugin is MIT (see `LICENSE`). The Orthanc binary is proprietary software under its own license, installed separately and never bundled here.

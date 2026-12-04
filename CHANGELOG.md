@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (2026-12-04)
+
+- Logo is now the orthanc.sh mark (was a placeholder).
+- README rewritten for marketplace review: purpose, the requirement to install the official Orthanc binary yourself, component table, Security model, Network, Troubleshooting, Compatibility.
+- The server reads its version from `.cursor-plugin/plugin.json`, so the two cannot drift.
+- Manifest: shorter description, author name only.
+- Skill and `/orthanc-onboard` treat `Filter:RequestBlocked` as a network allowlist problem, not a credentials problem.
+- `test/validate.py` now checks the marketplace checklist, pass/fail by section. `test/smoke.mjs` checks the server version matches the manifest.
+
 ## 0.1.2 (2026-12-04)
 
 - Checked against Orthanc 0.7.19 (570 visible commands, 65 groups). 0.7.14 had 545 visible commands.

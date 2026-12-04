@@ -27,6 +27,7 @@ Orthanc 0.7.19 also covers AIP Agent discovery and sessions (`aip-agents list`, 
 - Exit 0 and empty `errors` is success. Each error has a `type` (`usage-error`, `authentication-error`, `not-found`, `api-error`, ...) and API errors say whether a retry can help.
 - `pagination` carries the next page token; pass it with the flag the command's schema names.
 - An output over the size limit comes back as `truncated: true` with `full_output_file`; read that file for the rest.
+- `Filter:RequestBlocked` (HTTP 403) is a network allowlist or enrollment filter on the stack, not a bad token. `orthanc_status` shows the egress IP. Tell the user; do not ask for a token or suggest re-onboarding.
 - Waiting commands (`repository checks wait`, `sql wait`, `orchestration builds` polling, `aip-agents sessions continue`) take their own `--timeout` (sessions continue allows 1–600 s). `orthanc_cli` raises its process timer to that value plus 30 s; you can still set `timeout_seconds` yourself.
 
 ## Never

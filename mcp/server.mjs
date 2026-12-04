@@ -4,12 +4,22 @@
 // Tools: orthanc_help, orthanc_cli, orthanc_status.
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 
-const SERVER_INFO = { name: 'orthanc', version: '0.1.2' }
+// One source of truth for the version: the plugin manifest next to this server.
+function pluginVersion() {
+  try {
+    const manifest = join(dirname(fileURLToPath(import.meta.url)), '..', '.cursor-plugin', 'plugin.json')
+    return JSON.parse(readFileSync(manifest, 'utf8')).version ?? 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
+const SERVER_INFO = { name: 'orthanc', version: pluginVersion() }
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_CHARS = intEnv('ORTHANC_MCP_MAX_CHARS', 20_000)
 const DEFAULT_TIMEOUT_S = 300
