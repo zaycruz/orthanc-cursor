@@ -172,6 +172,25 @@ check(sorted(set(tools)) == ['orthanc_cli', 'orthanc_help', 'orthanc_status'], f
 check(not (root / 'hooks').exists() and not (root / 'agents').exists(), 'no hooks or agents shipped')
 check((root / '.gitignore').exists(), '.gitignore present')
 
+# ---------- 9. Directory packaging ----------
+section('9. Directory packaging (LICENSE, logo PNG, MCP Registry)')
+lic_text = (root / 'LICENSE').read_text()
+check(lic_text.lstrip().startswith('MIT License') and 'This license covers' not in lic_text, 'LICENSE is the unmodified MIT text, so GitHub detects it')
+png = root / 'assets/logo.png'
+check(png.is_file() and png.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n', 'assets/logo.png is a PNG (for forms that want a PNG logo)')
+if png.is_file():
+    import struct
+    w, h = struct.unpack('>II', png.read_bytes()[16:24])
+    check(w == h and w >= 256, f'logo.png is square and at least 256 px ({w}x{h})')
+pk = json.loads((root / 'package.json').read_text()) if (root / 'package.json').exists() else {}
+sj = json.loads((root / 'server.json').read_text()) if (root / 'server.json').exists() else {}
+check(pk.get('version') == m.get('version') == sj.get('version'), f"package.json, server.json and plugin.json versions match ({pk.get('version')}, {sj.get('version')}, {m.get('version')})")
+check(pk.get('mcpName') == sj.get('name') and str(sj.get('name', '')).startswith('io.github.zaycruz/'), f"server.json name matches package.json mcpName ({sj.get('name')})")
+check(len(sj.get('description', '')) <= 100, f"server.json description is at most 100 chars ({len(sj.get('description', ''))})")
+pkgs = sj.get('packages') or [{}]
+check(pkgs[0].get('identifier') == pk.get('name') and pkgs[0].get('version') == pk.get('version'), 'server.json package matches package.json name and version')
+check(not any(e.get('isSecret') for e in pkgs[0].get('environmentVariables', [])), 'server.json declares no secret environment variable')
+
 # ---------- report ----------
 failed = 0
 for name, items in sections.items():
