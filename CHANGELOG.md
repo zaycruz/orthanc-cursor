@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `LICENSE` is now the plain MIT text, so GitHub's license detection reports MIT (it reported "Other"). The "plugin only, Orthanc is separate" note stays in the README.
+- `assets/logo.png`: a 512 px PNG of the same mark, for directory forms that want a PNG logo URL.
+- `package.json` and `server.json`: packaging for the Official MCP Registry (`io.github.zaycruz/orthanc`, npm package `orthanc-mcp`). Nothing is published by this change.
+- `test/validate.py` checks the new files.
+
 ## 0.2.0 (2026-12-04)
 
 - Logo is now the orthanc.sh mark (was a placeholder).
