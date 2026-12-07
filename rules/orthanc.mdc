@@ -3,4 +3,4 @@ description: Palantir Foundry work goes through the Orthanc MCP tools, plan firs
 alwaysApply: false
 ---
 
-For anything in Palantir Foundry, use the Orthanc tools: `orthanc_help` to find the command, `orthanc_cli` to run it, `orthanc_status` when setup or credentials are in doubt. Run writes without `--apply` first and show the plan; apply only when the user wants that change. Never call Foundry REST directly, never handle tokens, and never shell out to `orthanc` to get around a refusal. Load the `orthanc` skill for details.
+For anything in Palantir Foundry, use the Orthanc tools: `orthanc_help` to find the command, `orthanc_cli` to run it, `orthanc_status` when setup or credentials are in doubt. Run writes without `--apply` first and show the plan. Pass `--apply` and `operator_approved: true` only after the user confirms that exact change. Never call Foundry REST directly, never handle tokens, and never shell out to `orthanc` to get around a refusal. Load the `orthanc` skill for details.

@@ -104,12 +104,32 @@ function parseEnvelope(text) {
   }
 }
 
+// Values of secret-shaped environment variables. Used only to keep them out of
+// tool output and to refuse them as arguments. Never logged.
+function secretValues() {
+  const vals = []
+  for (const [k, v] of Object.entries(process.env)) {
+    if (!v || v.length < 12 || /^\$\{[^}]*\}$/.test(v)) continue
+    if (/TOKEN|SECRET|PASSWORD|API_?KEY|CREDENTIAL/i.test(k)) vals.push(v)
+  }
+  return vals.sort((a, b) => b.length - a.length)
+}
+
 // Defense in depth: Orthanc already keeps tokens out of output.
 function redact(text) {
-  return text
+  let out = text
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, '$1[REDACTED]')
     .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[REDACTED_JWT]')
     .replace(/(password=)\S+/gi, '$1[REDACTED]')
+  for (const v of secretValues()) out = out.split(v).join('[REDACTED]')
+  return out
+}
+
+function argsContainSecret(args) {
+  const blob = args.join('\n')
+  if (/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/.test(blob)) return true
+  if (/(?:Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/i.test(blob)) return true
+  return secretValues().some(v => blob.includes(v))
 }
 
 // ---------- manifest ----------
@@ -143,9 +163,24 @@ const TOKEN_REVEALING = new Map([
 ])
 const ALLOWED_CONFIGURE = new Set(['configure list'])
 
+/** An argument whose own secret value is read from stdin. A help line that only names another flag is not a match. Positional secrets always qualify; flags qualify only when the caller passed them. */
+function stdinSecretArg(cmd, flags) {
+  for (const a of cmd.args ?? []) {
+    const flag = (a.flag ?? '').toLowerCase()
+    const name = (a.name ?? '').toLowerCase()
+    const help = (a.help ?? '').toLowerCase()
+    const reads = flag.includes('stdin') || name.includes('stdin') || /\bfrom stdin\b/.test(help)
+    if (!reads) continue
+    const blob = `${flag} ${name} ${help} ${(cmd.description ?? '').toLowerCase()}`
+    if (!/secret|token|password|credential|access key/.test(blob)) continue
+    if (!a.flag || flags.has(a.flag)) return a.flag || a.name
+  }
+  return null
+}
+
 function refusal(cmd) {
   if (cmd.credential_store || cmd.input) {
-    return { type: 'credential-command-denied', message: `'${cmd.path}' reads or changes stored Foundry credentials. The operator runs it in their own terminal, e.g. \`orthanc auth store --profile NAME --host HOST\` with the token on stdin.` }
+    return { type: 'credential-command-denied', message: `'${cmd.path}' reads or changes stored Foundry credentials. The operator runs it in their own terminal, e.g. \`orthanc auth store --profile NAME --host HOST\` with the token on stdin. orthanc_cli never reads, prints, or stores a token.` }
   }
   for (const [prefix, why] of TOKEN_REVEALING) {
     if (cmd.path === prefix || cmd.path.startsWith(prefix + ' ')) return { type: 'token-revealing-command-denied', message: `'${cmd.path}' ${why}, so orthanc_cli never runs it. Run it in your own terminal.` }
@@ -172,6 +207,23 @@ function needsOperatorApproval(cmd, flags) {
   if (!rule) return false
   if (Array.isArray(rule.when_all_flags)) return rule.when_all_flags.every(f => flags.has(f))
   return true
+}
+
+/**
+ * Every Foundry write requires operator_approved. A mutation with --apply is a write.
+ * Manifest gates (some of which are not --apply) are writes too.
+ * Returns an error message, or null when the call may run.
+ */
+function writeBlocked(cmd, flags, operatorApproved) {
+  const applying = cmd.kind === 'mutation' && flags.has('--apply')
+  const manifestGate = needsOperatorApproval(cmd, flags)
+  if (!applying && !manifestGate) return null
+  if (operatorApproved === true) return null
+  if (manifestGate) {
+    const matched = [...flags].filter(f => cmd.operator_approval?.when_all_flags?.includes(f))
+    return `The Orthanc manifest marks '${cmd.path}' with ${matched.join(' ') || 'this call'} for operator approval (scope: ${cmd.operator_approval_scope ?? 'unspecified'}). Show the user the plan (run without --apply), get their explicit yes, then retry with operator_approved: true.`
+  }
+  return `'${cmd.path}' changes Foundry only when --apply is set. orthanc_cli never adds --apply, and it does not send a write unless operator_approved is true. Run the command without --apply, show the user the plan, and retry with operator_approved: true only after they confirm that exact change.`
 }
 
 // ---------- results ----------
@@ -245,15 +297,16 @@ const TOOLS = [
     name: 'orthanc_cli',
     description:
       'Run one Orthanc command against Palantir Foundry and return its foundry-agent-v1 JSON envelope. Always runs with --agent --non-interactive and the configured profile. ' +
-      'Writes are plan-first: without --apply a mutation prints its plan and changes nothing. Only pass --apply after reading the plan, and only when the user wants the change. ' +
-      'Credential, token-revealing, profile-changing, self-update and interactive commands are refused. Large outputs are cut and saved to a file.',
+      'Writes are plan-first: this tool never adds --apply or --yes. Without --apply a mutation prints its plan and changes nothing. ' +
+      'A call that includes --apply is a Foundry write and is refused unless operator_approved is true, which you set only after the user confirms that exact plan. ' +
+      'Credential, token-revealing, secret-on-stdin, profile-changing, self-update and interactive commands are refused. Large outputs are cut and saved to a file.',
     inputSchema: {
       type: 'object',
       properties: {
         command: { type: 'string', description: "Full command path from orthanc_help, e.g. 'folder get'." },
         args: { type: 'array', items: { type: 'string' }, description: 'Positionals first, then exact flags from the command schema. Do not add --agent or --non-interactive.' },
         timeout_seconds: { type: 'integer', minimum: 1, maximum: MAX_TIMEOUT_S, description: `Process timeout (default ${DEFAULT_TIMEOUT_S}, max ${MAX_TIMEOUT_S}). If args include --timeout or --timeout-seconds, the server raises this to that value plus 30 s, for example aip-agents sessions continue.` },
-        operator_approved: { type: 'boolean', description: 'Set true only after the user explicitly approved this exact change. Required when the manifest marks the call for operator approval (e.g. destructive --apply --yes).' },
+        operator_approved: { type: 'boolean', description: 'Required for every Foundry write (--apply, and any call the manifest marks for operator approval). Set true only after the user explicitly approved this exact plan. The tool never adds --apply or --yes.' },
       },
       required: ['command'],
       additionalProperties: false,
@@ -317,23 +370,88 @@ async function orthancHelp({ group, command, query } = {}) {
 }
 
 
-/** Raise the process timer to cover a command's own --timeout / --timeout-seconds, plus a short margin. */
-function processTimeoutSeconds(args, explicit) {
-  const names = new Set(['--timeout', '--timeout-seconds'])
-  const fromArgs = []
+const DURATION_FLAGS = ['--timeout', '--timeout-seconds', '--publish-grace', '--readback-timeout']
+// These commands block until their own deadline even when the caller omits the flag.
+const ALWAYS_WAIT = new Set(['sql wait', 'sql export', 'repository checks wait'])
+
+function flagSpecs(cmd) {
+  const map = new Map()
+  for (const a of cmd?.args ?? []) if (a.flag) map.set(a.flag, a)
+  return map
+}
+
+function passedNumber(args, flag) {
   for (let i = 0; i < (args ?? []).length; i++) {
     const a = args[i]
     const eq = a.indexOf('=')
-    const flag = eq === -1 ? a : a.slice(0, eq)
-    if (!names.has(flag)) continue
+    const name = eq === -1 ? a : a.slice(0, eq)
+    if (name !== flag) continue
     const raw = eq === -1 ? args[i + 1] : a.slice(eq + 1)
-    if (eq === -1) i++
     const n = Number.parseInt(raw ?? '', 10)
-    if (Number.isFinite(n) && n > 0) fromArgs.push(n)
+    if (Number.isFinite(n) && n > 0) return n
   }
-  const needed = fromArgs.length ? Math.max(...fromArgs) + 30 : 0
+  return 0
+}
+
+function hasFlag(args, flag) {
+  return (args ?? []).some(a => a === flag || a.startsWith(`${flag}=`))
+}
+
+function defaultSeconds(spec) {
+  const n = Number.parseInt(spec?.default ?? '', 10)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+/** Raise the process timer so it outlives Orthanc's own wait, plus a short margin. */
+function processTimeoutSeconds(cmd, args, explicit) {
+  const specs = flagSpecs(cmd)
+  let needed = 0
+  for (const flag of DURATION_FLAGS) needed += passedNumber(args, flag)
+  const wait = specs.get('--wait')
+  if (wait && wait.takes_value === false && hasFlag(args, '--wait')) {
+    const sibling = DURATION_FLAGS.some(f => specs.has(f))
+    if (sibling) {
+      for (const flag of DURATION_FLAGS) {
+        if (passedNumber(args, flag)) continue
+        needed += defaultSeconds(specs.get(flag))
+      }
+    } else {
+      const mins = /(\d+(?:\.\d+)?)\s*minutes/i.exec(wait.help ?? '')
+      needed += mins ? Math.round(Number.parseFloat(mins[1]) * 60) : 900
+    }
+  } else if (wait && wait.takes_value !== false) {
+    needed += passedNumber(args, '--wait')
+  }
+  if (ALWAYS_WAIT.has(cmd?.path)) {
+    for (const flag of ['--timeout', '--timeout-seconds', '--publish-grace']) {
+      if (passedNumber(args, flag)) continue
+      needed += defaultSeconds(specs.get(flag))
+    }
+  }
+  if (needed) needed += 30
   const asked = Number.isInteger(explicit) ? explicit : DEFAULT_TIMEOUT_S
   return Math.min(MAX_TIMEOUT_S, Math.max(1, asked, needed))
+}
+
+function authHint(env) {
+  const types = new Set((env?.errors ?? []).map(e => e?.type))
+  if (types.has('configuration-error') || types.has('profile-error')) {
+    return 'No usable Foundry profile on this computer. The operator runs `orthanc onboarding` in their own terminal, or `orthanc auth store --profile NAME --host HOST` with the token on stdin. Never paste a token into chat. Then run orthanc_status.'
+  }
+  if (types.has('authentication-error')) {
+    return 'Foundry rejected the stored token. The operator re-runs `orthanc auth store` in their own terminal. Never paste a token into chat. Then run orthanc_status.'
+  }
+  return null
+}
+
+function attachAuthHint(raw) {
+  const env = parseEnvelope(typeof raw === 'string' ? raw.trim() : '')
+  if (!env) return raw
+  const hint = authHint(env)
+  if (!hint) return raw
+  const meta = env.meta && typeof env.meta === 'object' ? env.meta : {}
+  env.meta = { ...meta, hint }
+  return JSON.stringify(env)
 }
 
 async function orthancCli({ command, args = [], timeout_seconds, operator_approved } = {}) {
@@ -352,20 +470,27 @@ async function orthancCli({ command, args = [], timeout_seconds, operator_approv
 
   const cleaned = args.filter(a => a !== '--agent' && a !== '--non-interactive')
   const flags = flagSet(cleaned)
-  if (needsOperatorApproval(cmd, flags) && operator_approved !== true) {
-    return textResult(errorEnvelope('operator-approval-required', `The Orthanc manifest marks '${cmd.path}' with ${[...flags].filter(f => cmd.operator_approval?.when_all_flags?.includes(f)).join(' ')} for operator approval (scope: ${cmd.operator_approval_scope ?? 'unspecified'}). Show the user the plan (run without --apply), get their explicit yes, then retry with operator_approved: true.`, { command: cmd.path }), true)
+  const secretArg = stdinSecretArg(cmd, flags)
+  if (secretArg) {
+    return textResult(errorEnvelope('secret-stdin-denied', `'${cmd.path}' reads a secret from stdin (${secretArg}). orthanc_cli closes stdin and never accepts a token or other secret. The operator runs this in their own terminal.`, { command: cmd.path }), true)
   }
+  if (argsContainSecret(cleaned)) {
+    return textResult(errorEnvelope('secret-in-arguments-denied', 'Refusing to pass a token or other secret on the command line. Orthanc reads tokens from its own credential store or from the operator\'s terminal, never from tool arguments.', { command: cmd.path }), true)
+  }
+  const blocked = writeBlocked(cmd, flags, operator_approved)
+  if (blocked) return textResult(errorEnvelope('operator-approval-required', blocked, { command: cmd.path }), true)
   const profile = setting('FOUNDRY_PROFILE')
   const hasProfile = flags.has('--profile')
   const argv = ['--agent', '--non-interactive', ...(profile && !hasProfile ? ['--profile', profile] : []), ...cmd.path.split(' '), ...cleaned]
-  const timeoutS = processTimeoutSeconds(cleaned, Number.isInteger(timeout_seconds) ? timeout_seconds : undefined)
+  const timeoutS = processTimeoutSeconds(cmd, cleaned, Number.isInteger(timeout_seconds) ? timeout_seconds : undefined)
   const res = await run(argv, timeoutS * 1000)
-  if (res.spawnError) return textResult(errorEnvelope('orthanc-unavailable', res.spawnError), true)
+  if (res.spawnError) return textResult(errorEnvelope('orthanc-unavailable', `${res.spawnError}. Install: curl -fsSL https://github.com/zaycruz/orthanc/releases/latest/download/install.sh | sh (or set ORTHANC_BIN).`), true)
   const applying = flags.has('--apply')
   if (res.timedOut) {
     return textResult(errorEnvelope('timeout', `'${cmd.path}' was stopped after ${timeoutS} s.${applying && cmd.kind === 'mutation' ? ' This was an --apply write: its outcome is unknown. Read the resource back before retrying.' : ''}`, { command: cmd.path, partial_stdout_chars: res.stdout.length }), true)
   }
-  const out = res.stdout.trim() || errorEnvelope('unexpected-shape', redact(res.stderr.trim()).slice(0, 4000) || `orthanc exited ${res.code} with no output`, { exit_code: res.code })
+  const raw = res.stdout.trim()
+  const out = raw ? attachAuthHint(raw) : errorEnvelope('unexpected-shape', redact(res.stderr.trim()).slice(0, 4000) || `orthanc exited ${res.code} with no output`, { exit_code: res.code })
   const text = typeof out === 'string' ? boundedEnvelope(out, cmd.path) : JSON.stringify(out, null, 2)
   return textResult(text, res.code !== 0)
 }
@@ -394,7 +519,7 @@ async function orthancStatus() {
   const status = { binary: bin, installed: false }
   const v = await run(['--agent', '--non-interactive', 'version'], 30_000)
   if (v.spawnError) {
-    return textResult({ ...status, error: v.spawnError, fix: 'curl -fsSL https://github.com/zaycruz/orthanc/releases/latest/download/install.sh | sh   (or set the ORTHANC_BIN plugin variable)' }, true)
+    return textResult({ ...status, installed: false, error: v.spawnError, fix: 'Orthanc is not installed on this computer (or ORTHANC_BIN is wrong). Install the official binary: curl -fsSL https://github.com/zaycruz/orthanc/releases/latest/download/install.sh | sh   then put ~/.local/bin on PATH, or set the ORTHANC_BIN plugin variable. The plugin does not bundle orthanc.' }, true)
   }
   status.installed = true
   status.version = parseEnvelope(v.stdout)?.data?.version ?? v.stdout.trim()
@@ -428,10 +553,10 @@ async function orthancStatus() {
       const ip = authError.source_ip ? ` This machine reached Foundry as ${authError.source_ip}.` : ''
       status.fix = `Foundry blocked the request (${authError.foundry_error || authError.type}). The profile is stored; this is usually an IP allowlist, enrollment, or VPN requirement, not a missing token.${ip} Allow this egress IP on the stack, or run Orthanc from an enrolled network. Re-running onboarding will not fix a RequestBlocked error.`
     } else if (missing) {
-      status.fix = 'The operator stores a token in their own terminal: orthanc onboarding   (or: orthanc auth store --profile NAME --host HOST, token on stdin). Never paste a token into chat.'
+      status.fix = 'Not logged in to Foundry on this computer. The operator stores a token in their own terminal: orthanc onboarding   (or: orthanc auth store --profile NAME --host HOST, token on stdin). Never paste a token into chat.'
     }
   }
-  return textResult(status)
+  return textResult(redact(JSON.stringify(status, null, 2)))
 }
 
 const HANDLERS = { orthanc_help: orthancHelp, orthanc_cli: orthancCli, orthanc_status: orthancStatus }

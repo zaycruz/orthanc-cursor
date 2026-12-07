@@ -1,8 +1,10 @@
 # Orthanc for Grok Bots and Cursor
 
-Official plugin that lets Grok Bots and Cursor agents work in **Palantir Foundry** through [Orthanc](https://orthanc.sh), the agent-native Foundry CLI. Agents discover Orthanc's 570 commands across 65 groups, run reads, and make plan-first writes. Every call returns Orthanc's `foundry-agent-v1` JSON envelope.
+Official plugin that lets Grok Bots and Cursor agents work in **Palantir Foundry** through [Orthanc](https://orthanc.sh), the agent-native Foundry CLI. Agents discover Orthanc's 572 commands (570 visible) across 65 groups, run reads, and make plan-first writes. Every call returns Orthanc's `foundry-agent-v1` JSON envelope.
 
 > **This plugin does not include Orthanc.** It is a thin, local wrapper around the official `orthanc` binary, which you install yourself (proprietary, separate license, see [License](#license)). Without that binary the tools report `installed: false` and do nothing else. You also need a Foundry stack and a token for it.
+
+This plugin is not affiliated with, endorsed by, or sponsored by Palantir Technologies. Palantir, Foundry, and AIP are products of Palantir Technologies Inc. Orthanc is an independent CLI.
 
 Source: [github.com/zaycruz/orthanc-cursor](https://github.com/zaycruz/orthanc-cursor). The CLI lives at [orthanc.sh](https://orthanc.sh).
 
@@ -73,15 +75,16 @@ A stdio plugin server runs on the Bot's cloud computer, not on your laptop, so s
 **Commands `orthanc_cli` refuses** (the tool says why, and what the operator can run in a terminal):
 
 - credential input: every command the manifest marks with `credential_store` or `input` (`auth store|delete|mint`, `onboarding`, `configure configure`, `configure profile create`, `configure delete`)
+- secret on stdin: `connectivity source secret set`, and `connectivity source create-s3` when `--secret-access-key-stdin` is passed
 - token-revealing: `repository git-credential`, `compute env get`
 - profile changes: `configure *` other than `configure list`
 - self-update: `update`
 - interactive: `shell`, and hidden commands
 - any path not in the live manifest
 
-**Plan-first.** `orthanc_cli` never adds `--apply`. A mutation without `--apply` prints the exact request and changes nothing. The agent must read the plan, and add `--apply` only when you asked for that change.
+**Plan first, then an explicit confirm.** `orthanc_cli` never adds `--apply` or `--yes`. A mutation without `--apply` prints the exact request and changes nothing, including when Orthanc is not logged in. A call that includes `--apply` is a write to Foundry and is refused until `operator_approved` is true. The agent sets that flag only after you confirm the plan it showed you. Some commands also need `--yes` (Orthanc requires it under `--agent` for a permanent write). 61 commands in Orthanc 0.7.19 are additionally marked in the manifest when certain flags are present, for example `solution-design delete`, `global-branch deploy`, and `proposal merge`; the refusal names those flags. The flag is the agent attesting that you said yes to this exact change. Your client's own tool approval is still the gate in front of the tool call, so add an "ask first" rule for this plugin's tools if you want every call to stop for you (for example Grok Bot's Auto Review rules).
 
-**Operator approval.** 61 commands in Orthanc 0.7.19 are marked for operator approval when called with `--apply` (some also `--yes`), for example `solution-design delete`, `global-branch deploy`, `proposal merge`. For those, `orthanc_cli` refuses until the call carries `operator_approved: true`. That flag is the agent attesting that you said yes to this exact change; it is a guard rail, not a login. The real human gate is your client's own tool approval, so add an "ask first" rule for this plugin's tools if you want every write to stop for you (for example Grok Bot's Auto Review rules).
+**Secrets stay out of the tool.** The server closes the child's stdin, so it cannot feed a token. `connectivity source secret set`, and `connectivity source create-s3` with `--secret-access-key-stdin`, are refused; run them in a terminal. Arguments that contain a token, a JWT, or a value copied from a secret environment variable are refused. If those values show up in output, they are redacted.
 
 **Use a read-only profile to explore.** Orthanc can mark a profile read-only so it refuses every write (`orthanc configure profile set`, run by you). Prefer a least-privilege token.
 
@@ -113,7 +116,8 @@ Start with `orthanc_status` (or `/orthanc-onboard`).
 | `authorization-error` with `Filter:RequestBlocked` | Source IP or enrollment filter on the stack | See [Network](#network); re-onboarding will not help |
 | other `authorization-error` | The token's user lacks permission | Fix the grant in Foundry |
 | `read-only-profile` | The profile is marked read-only | Intended; use another profile to write |
-| `operator-approval-required` | Manifest marks this write for approval | Show the plan, get your yes, retry with `operator_approved: true` |
+| `operator-approval-required` | A write included `--apply` (or the manifest marks this call) without an explicit confirm | Show the plan, get your yes, retry with `operator_approved: true` |
+| `secret-stdin-denied`, `secret-in-arguments-denied` | The command or the arguments would pass a secret through the tool | Run secret input in your own terminal. Never paste a token into chat |
 | `*-denied` | A blocked command (see Security model) | Run it yourself in a terminal |
 | `unknown-command` | Typo, or a command from a newer Orthanc | Use `orthanc_help`; update Orthanc in a terminal (`orthanc update --apply`) |
 | `truncated: true` | Output over the limit | Read `full_output_file` |
@@ -121,14 +125,44 @@ Start with `orthanc_status` (or `/orthanc-onboard`).
 
 ## Compatibility
 
-Tested: the server over stdio against Orthanc 0.7.14 and 0.7.19 on Linux x86_64, including live read-only calls against a Foundry stack. Grok Bot's MCP reference lists stdio as supported, running on the Bot's cloud computer. Not yet confirmed end to end: a Marketplace install of this plugin launching its bundled stdio server inside a Grok Bot. If the tools do not appear after install, open an issue.
+Tested: the server over stdio against Orthanc 0.7.19 on Linux x86_64 (572 commands, 570 visible, 65 groups), including plan output with no Foundry token. Live reads against a Foundry stack were checked in earlier passes; this environment has no stack, so those calls stop at `configuration-error`. Grok Bot's MCP reference lists stdio as supported, running on the Bot's cloud computer. Not yet confirmed end to end: a Marketplace install of this plugin launching its bundled stdio server inside a Grok Bot. If the tools do not appear after install, open an issue.
 
 Advanced environment for the server: `ORTHANC_MCP_MAX_CHARS` (default 20000), `ORTHANC_MCP_MAX_TIMEOUT_S` (default 1800; the timer also rises to a command's own `--timeout` or `--timeout-seconds` plus 30 s), `ORTHANC_MCP_OUTPUT_DIR`.
+
+## Examples
+
+Tool calls, not shell commands. A write prints a plan until you confirm it.
+
+`orthanc_status` reports the binary and the profile. It never returns a token. `installed: false` means the official binary is missing and includes the install command. `authenticated: false` with a `fix` that names `orthanc onboarding` means this computer is not logged in. A logged-out `orthanc_cli` call keeps Orthanc's `configuration-error` and adds `meta.hint` with the same instruction.
+
+```json
+{ "tool": "orthanc_status" }
+```
+
+Discover a command before guessing its flags. The same `orthanc_help` surface covers ontology, datasets, builds (`orchestration`), code repositories, pipelines, functions, AIP Agents, Developer Console, and connectivity.
+
+```json
+{ "tool": "orthanc_help", "arguments": { "query": "dataset preview" } }
+{ "tool": "orthanc_help", "arguments": { "command": "dataset preview" } }
+```
+
+Plan a folder. Orthanc returns `"mode": "plan"` and changes nothing, even with no token stored.
+
+```json
+{ "tool": "orthanc_cli", "arguments": { "command": "folder create", "args": ["q3-docs", "--parent-folder", "ri.compass.main.folder.…"] } }
+```
+
+After you confirm that plan, the agent sends it. `operator_approved` is the explicit confirm. The tool still does not add `--apply` itself.
+
+```json
+{ "tool": "orthanc_cli", "arguments": { "command": "folder create", "args": ["q3-docs", "--parent-folder", "ri.compass.main.folder.…", "--apply"], "operator_approved": true } }
+```
 
 ## Develop
 
 ```sh
-node test/smoke.mjs        # starts the server over stdio and exercises every tool
+node test/smoke.mjs        # real orthanc on PATH: stdio, plan-first, refusals
+node test/policy.mjs       # fake orthanc: confirm-before-write, secrets, timeouts, missing binary
 python3 test/validate.py   # marketplace-readiness checks, pass/fail by section
 ```
 

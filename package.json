@@ -1,6 +1,6 @@
 {
   "name": "orthanc-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "mcpName": "io.github.zaycruz/orthanc",
   "description": "MCP server for Palantir Foundry through the Orthanc CLI. Wraps the official orthanc binary; never bundles it.",
   "license": "MIT",
