@@ -1,0 +1,39 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.zaycruz/orthanc",
+  "title": "Orthanc (Palantir Foundry)",
+  "description": "Palantir Foundry through the Orthanc CLI: discover commands, run reads, plan-first writes.",
+  "repository": {
+    "url": "https://github.com/zaycruz/orthanc-cursor",
+    "source": "github"
+  },
+  "websiteUrl": "https://orthanc.sh",
+  "version": "0.3.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "orthanc-mcp",
+      "version": "0.3.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "ORTHANC_BIN",
+          "description": "Optional. Full path to the official orthanc binary. Default: orthanc on PATH, then ~/.local/bin/orthanc.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "FOUNDRY_PROFILE",
+          "description": "Optional. The Orthanc profile (Foundry stack) to use. Default: the profile set with orthanc configure set-default. Never a token.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

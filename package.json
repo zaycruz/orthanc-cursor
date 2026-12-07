@@ -1,0 +1,28 @@
+{
+  "name": "orthanc-mcp",
+  "version": "0.3.0",
+  "mcpName": "io.github.zaycruz/orthanc",
+  "description": "MCP server for Palantir Foundry through the Orthanc CLI. Wraps the official orthanc binary; never bundles it.",
+  "license": "MIT",
+  "author": "Zay Cruz",
+  "homepage": "https://orthanc.sh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zaycruz/orthanc-cursor.git"
+  },
+  "bugs": "https://github.com/zaycruz/orthanc-cursor/issues",
+  "keywords": ["mcp", "model-context-protocol", "palantir", "foundry", "orthanc", "ontology"],
+  "type": "module",
+  "bin": {
+    "orthanc-mcp": "mcp/server.mjs"
+  },
+  "files": [
+    "mcp/server.mjs",
+    ".cursor-plugin/plugin.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}

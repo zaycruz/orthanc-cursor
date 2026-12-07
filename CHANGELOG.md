@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 (2026-12-07)
+
+- Every Foundry write needs an explicit confirm. `orthanc_cli` still never adds `--apply`. A mutation with `--apply` is refused until `operator_approved` is true, which the agent sets only after the user confirms that plan. Manifest-marked calls (61 in Orthanc 0.7.19) keep the same flag.
+- Commands that read a secret from stdin are refused (`connectivity source secret set`, and `connectivity source create-s3 --secret-access-key-stdin`). Arguments that contain a token, a JWT, or a secret environment value are refused. Tool output redacts those values. The server still never reads Orthanc's credential file.
+- Logged-out calls keep Orthanc's `configuration-error` and add `meta.hint` telling the operator to run `orthanc onboarding` in a terminal. A missing binary returns `installed: false` and the install command.
+- The process timer also covers `--wait`, `--publish-grace`, and `--readback-timeout`, including the command's own default when a boolean `--wait` is set (for example a 15 minute Marketplace publish) and the defaults on `sql wait`, `sql export`, and `repository checks wait`.
+- README: install, setup, examples, and a line that this plugin is not affiliated with Palantir. Checked against the Orthanc 0.7.19 manifest (572 commands, 570 visible, 65 groups).
+- `LICENSE` is the plain MIT text, so GitHub's license detection reports MIT. `assets/logo.png` is a 512 px PNG of the same mark. `package.json` and `server.json` package the server for the Official MCP Registry (`io.github.zaycruz/orthanc`, npm `orthanc-mcp`). Nothing is published by this change.
+
 ## 0.2.0 (2026-12-04)
 
 - Logo is now the orthanc.sh mark (was a placeholder).

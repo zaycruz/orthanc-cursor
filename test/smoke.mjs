@@ -40,7 +40,7 @@ check('tools/list', ['orthanc_help', 'orthanc_cli', 'orthanc_status'].every(n =>
 
 let r = await call('orthanc_help', {})
 let b = j(r.body)
-check('orthanc_help groups', !r.isError && b.groups.length > 40, `${b.commands} commands, ${b.groups.length} groups; first: ${b.groups.slice(0, 4).map(g => `${g.path}(${g.commands})`).join(', ')}`)
+check('orthanc_help groups', !r.isError && b.groups.length > 40 && b.commands >= 570, `${b.commands} commands, ${b.groups.length} groups; first: ${b.groups.slice(0, 4).map(g => `${g.path}(${g.commands})`).join(', ')}`)
 
 r = await call('orthanc_help', { group: 'folder' }); b = j(r.body)
 check('orthanc_help group=folder', !r.isError && b.commands.length > 0, b.commands.map(c => `${c.path} [${c.kind}]`).join(', '))
@@ -70,7 +70,7 @@ r = await call('orthanc_help', { command: 'auth store' }); b = j(r.body)
 check('orthanc_help flags refused commands', b.mcp_refused?.type === 'credential-command-denied')
 
 r = await call('orthanc_status', {}); b = j(r.body)
-check('orthanc_status without credentials', !r.isError && b.installed && b.authenticated === false && !/token":\s*"[^"]{8,}/.test(r.body), r.body.replace(/\s+/g, ' ').slice(0, 600))
+check('orthanc_status without credentials', !r.isError && b.installed && b.authenticated === false && /orthanc onboarding/.test(b.fix ?? '') && !/token":\s*"[^"]{8,}/.test(r.body) && !/eyJ[A-Za-z0-9_-]{10,}\./.test(r.body), r.body.replace(/\s+/g, ' ').slice(0, 600))
 
 for (const [cmd, args] of [['auth store', ['--profile', 'x']], ['onboarding', []], ['repository git-credential', ['get']], ['compute env get', []], ['configure set-default', ['x']], ['update', ['--apply']], ['shell', []], ['nope nope', []]]) {
   r = await call('orthanc_cli', { command: cmd, args }); b = j(r.body)
@@ -81,7 +81,13 @@ r = await call('orthanc_cli', { command: 'solution-design delete', args: ['ri.x'
 check('orthanc_cli requires operator_approved for marked --apply --yes', r.isError && b.errors[0].type === 'operator-approval-required', b.errors[0].message.slice(0, 160))
 
 r = await call('orthanc_cli', { command: 'folder get', args: ['ri.compass.main.folder.00000000-0000-0000-0000-000000000000'] }); b = j(r.body)
-check('orthanc_cli passes through a read-only envelope (auth/config error expected)', r.isError && b.schema_version === 'foundry-agent-v1' && !b.meta?.not_run, r.body.replace(/\s+/g, ' '))
+check('logged-out read keeps the envelope and names onboarding', r.isError && b.schema_version === 'foundry-agent-v1' && !b.meta?.not_run && (b.errors?.[0]?.type !== 'configuration-error' || /orthanc onboarding/.test(b.meta?.hint ?? '')), r.body.replace(/\s+/g, ' '))
+
+r = await call('orthanc_cli', { command: 'folder create', args: ['q3-docs', '--parent-folder', 'ri.compass.main.folder.00000000-0000-0000-0000-000000000000'] }); b = j(r.body)
+check('folder create without --apply is a plan', !r.isError && b.data?.mode === 'plan' && b.meta?.not_run !== true, r.body.replace(/\s+/g, ' ').slice(0, 300))
+
+r = await call('orthanc_cli', { command: 'folder create', args: ['q3-docs', '--parent-folder', 'ri.compass.main.folder.00000000-0000-0000-0000-000000000000', '--apply'] }); b = j(r.body)
+check('folder create --apply without confirm is refused', r.isError && b.meta?.not_run === true && b.errors?.[0]?.type === 'operator-approval-required', b.errors?.[0]?.message?.slice(0, 180))
 
 r = await call('orthanc_cli', { command: 'version', args: [] }); b = j(r.body)
 check('orthanc_cli local command succeeds', !r.isError && b.data?.version, r.body.replace(/\s+/g, ' '))

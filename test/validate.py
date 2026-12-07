@@ -31,7 +31,7 @@ try:
     m = json.loads(mf.read_text()); check(True, 'parses as JSON')
 except Exception as e:
     m = {}; check(False, f'parses as JSON ({e})')
-KNOWN = {'name','displayName','version','minClientVersions','description','author','homepage','repository','license','logo','keywords','category','tags','rules','agents','skills','commands','hooks','mcpServers','variables'}
+KNOWN = {'name','displayName','version','minClientVersions','description','author','publisher','homepage','repository','license','logo','keywords','category','tags','rules','agents','skills','commands','hooks','mcpServers','variables'}
 check(not (set(m) - KNOWN), f'no unknown top-level fields {sorted(set(m) - KNOWN) or ""}')
 check(re.fullmatch(r'[a-z0-9]([a-z0-9.-]*[a-z0-9])?', m.get('name', '')) is not None, f"name is kebab-case ({m.get('name')})")
 check(bool(m.get('displayName')), 'displayName set')
@@ -48,7 +48,8 @@ if not (root / '.git').exists():
     check(True, 'git origin check skipped (not a git checkout)')
 else:
   try:
-    origin = subprocess.run(['git', '-C', str(root), 'remote', 'get-url', 'origin'], capture_output=True, text=True).stdout.strip().removesuffix('.git')
+    raw = subprocess.run(['git', '-C', str(root), 'remote', 'get-url', 'origin'], capture_output=True, text=True).stdout.strip().removesuffix('.git')
+    origin = re.sub(r'://[^/@\s]+@', '://', raw)
     check(origin == m.get('repository'), f'repository matches git origin ({origin})')
   except Exception:
     check(False, 'git origin readable')
@@ -56,6 +57,9 @@ check(isinstance(m.get('keywords'), list) and m['keywords'] and isinstance(m.get
 check(isinstance(m.get('category'), str) and m['category'], f"category set ({m.get('category')})")
 mc = m.get('minClientVersions', {})
 check(all(re.fullmatch(r'\d+\.\d+\.\d+|never', str(v)) for v in mc.values()) and mc, f'minClientVersions well-formed ({mc})')
+check(mc.get('cursor') and mc.get('cursor') != 'never', f"listed for Cursor ({mc.get('cursor')})")
+check(mc.get('grokbot') and mc.get('grokbot') != 'never', f"listed for Grok Bot ({mc.get('grokbot')})")
+check(mc.get('sand') == mc.get('grokbot'), 'deprecated sand client id matches grokbot')
 cl = (root / 'CHANGELOG.md').read_text() if (root / 'CHANGELOG.md').exists() else ''
 check(re.search(rf"^## {re.escape(m.get('version', '?'))}\b", cl, re.M) is not None, 'CHANGELOG has an entry for this version')
 
@@ -155,10 +159,12 @@ if lp.is_file():
 section('7. README')
 rd = (root / 'README.md').read_text() if (root / 'README.md').exists() else ''
 heads = {h.strip().lower() for h in re.findall(r'^#{2,3} (.+)$', rd, re.M)}
-for h in ['what\'s inside', 'install', 'security model', 'network', 'troubleshooting', 'compatibility', 'license']:
+for h in ['what\'s inside', 'install', 'security model', 'network', 'troubleshooting', 'compatibility', 'examples', 'license']:
     check(h in heads, f'section "{h}"')
 low = rd.lower()
 check('does not include orthanc' in low and 'official' in low and 'binary' in low, 'states the official orthanc binary is required and not bundled')
+check('not affiliated with' in low and 'palantir' in low, 'states it is not affiliated with Palantir')
+check('operator_approved' in rd and 'never adds `--apply`' in rd, 'documents plan-first writes and the explicit confirm')
 check(m.get('repository', '#') in rd, 'links the repository')
 check(all(t in rd for t in ['orthanc_help', 'orthanc_cli', 'orthanc_status', '/orthanc-onboard']), 'covers every tool and the command')
 check(all(rel(p) in rd or p.name in rd for p in skills + rules + cmds), 'covers every skill, rule and command file')
@@ -171,6 +177,28 @@ tools = re.findall(r"name: '(orthanc_\w+)'", (root / 'mcp/server.mjs').read_text
 check(sorted(set(tools)) == ['orthanc_cli', 'orthanc_help', 'orthanc_status'], f'exactly three tools ({sorted(set(tools))})')
 check(not (root / 'hooks').exists() and not (root / 'agents').exists(), 'no hooks or agents shipped')
 check((root / '.gitignore').exists(), '.gitignore present')
+src = (root / 'mcp/server.mjs').read_text()
+check('orthanc-credentials' not in src and 'keychain' not in src.lower(), 'server never names the credential store files')
+check("cmd.kind === 'mutation'" in src and 'operator_approved' in src, 'a Foundry mutation with --apply requires operator_approved')
+
+# ---------- 9. Directory packaging ----------
+section('9. Directory packaging (LICENSE, logo PNG, MCP Registry)')
+lic_text = (root / 'LICENSE').read_text()
+check(lic_text.lstrip().startswith('MIT License') and 'This license covers' not in lic_text, 'LICENSE is the unmodified MIT text, so GitHub detects it')
+png = root / 'assets/logo.png'
+check(png.is_file() and png.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n', 'assets/logo.png is a PNG (for forms that want a PNG logo)')
+if png.is_file():
+    import struct
+    w, h = struct.unpack('>II', png.read_bytes()[16:24])
+    check(w == 512 and h == 512, f'logo.png is the 512 px square listing asset ({w}x{h})')
+pk = json.loads((root / 'package.json').read_text()) if (root / 'package.json').exists() else {}
+sj = json.loads((root / 'server.json').read_text()) if (root / 'server.json').exists() else {}
+check(pk.get('version') == m.get('version') == sj.get('version'), f"package.json, server.json and plugin.json versions match ({pk.get('version')}, {sj.get('version')}, {m.get('version')})")
+check(pk.get('mcpName') == sj.get('name') and str(sj.get('name', '')).startswith('io.github.zaycruz/'), f"server.json name matches package.json mcpName ({sj.get('name')})")
+check(len(sj.get('description', '')) <= 100, f"server.json description is at most 100 chars ({len(sj.get('description', ''))})")
+pkgs = sj.get('packages') or [{}]
+check(pkgs[0].get('identifier') == pk.get('name') and pkgs[0].get('version') == pk.get('version'), 'server.json package matches package.json name and version')
+check(not any(e.get('isSecret') for e in pkgs[0].get('environmentVariables', [])), 'server.json declares no secret environment variable')
 
 # ---------- report ----------
 failed = 0
@@ -180,5 +208,5 @@ for name, items in sections.items():
     print(f"{'PASS' if not bad else 'FAIL'}  {name}  ({len(items) - len(bad)}/{len(items)})")
     for ok, msg in items:
         if not ok or '-v' in sys.argv: print(f"      {'ok  ' if ok else 'FAIL'} {msg}")
-print('\nUNVERIFIED (not defined in Cursor docs): logo size/format limits, category values, minClientVersions values, publish-form fields.')
+print('\nSchema notes: category is an unconstrained string; minClientVersions keys cursor, grokbot, and sand are in the plugin schema; logo pixel size is not (this repo pins assets/logo.png at 512). Publish-form fields are not in the schema.')
 sys.exit(1 if failed else 0)
